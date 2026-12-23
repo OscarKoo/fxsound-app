@@ -358,15 +358,17 @@ DoneGrabbingFrames :
 					}
 				} else
 				{
-					// TODO: Handle mono playback correctly. The code below doesn't work well.
-					if (numCaptureChannels == 2)
+					// Downmix captured channels (typically stereo) to mono playback buffer.
+					index = 0;
+					for (i = 0; i < loopsize; i += numCaptureChannels) // Index through frames (sample sets)
 					{
-						index = 0;
-						for (i = 0; i<loopsize; i += numCaptureChannels) // Index through frames (sample sets)
+						realtype sum = (realtype)0.0;
+						for (int ch = 0; ch < numCaptureChannels; ch++)
 						{
-							cast_handle->fPlaybackBuf[index] = (cast_handle->fCaptureBuf[i] + cast_handle->fCaptureBuf[i + 1]) / (realtype)2.0;
-							index++;
+							sum += cast_handle->fCaptureBuf[i + ch];
 						}
+						cast_handle->fPlaybackBuf[index] = sum / (realtype)numCaptureChannels;
+						index++;
 					}
 				}
 			}

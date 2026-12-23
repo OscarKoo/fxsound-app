@@ -1,0 +1,174 @@
+name: Build FxSound (Stage)
+
+on:
+  pull_request:
+    branches:
+      - stage
+  push:
+    branches:
+      - stage
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-x64:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve version
+        id: version
+        shell: pwsh
+        run: |
+          $content = Get-Content "fxsound\Project\FxSound_App.vcxproj" -Raw
+          if ($content -match 'JUCE_APP_VERSION=([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)') {
+            $baseVersion = $Matches[1]
+          } else {
+            $baseVersion = "0.0.0.0"
+          }
+          if ("${{ github.event_name }}" -eq "pull_request") {
+            $tag = "v$baseVersion-Dao.pre.${{ github.run_number }}"
+          } else {
+            $tag = "v$baseVersion-Dao.${{ github.run_number }}"
+          }
+
+          $headers = @{ "User-Agent" = "GitHub-Actions" }
+          $upstreamTag = "v$baseVersion"
+          $upstreamUrl = "https://github.com/fxsound2/fxsound-app/releases/tag/$upstreamTag"
+          $altName = ""
+          $altUrl = ""
+          try {
+            $releases = Invoke-RestMethod -Uri "https://api.github.com/repos/fxsound2/fxsound-app/releases?per_page=10" -Headers $headers -ErrorAction Stop
+            $exact = $releases | Where-Object { $_.tag_name -eq $upstreamTag -or $_.name -like "*$baseVersion*" } | Select-Object -First 1
+            if ($exact) {
+              $upstreamUrl = $exact.html_url
+            } else {
+              $fallback = $releases | Where-Object { -not $_.prerelease -and $_.tag_name -match '^v[0-9]+\.' } | Select-Object -First 1
+              if (-not $fallback) {
+                $fallback = $releases | Select-Object -First 1
+              }
+              if ($fallback) {
+                $altName = if ($fallback.name) { $fallback.name } else { $fallback.tag_name }
+                $altUrl = $fallback.html_url
+              }
+            }
+          } catch {
+            Write-Host "Failed to query upstream releases for alternative link"
+          }
+
+          Write-Host "Resolved version tag: $tag"
+          Write-Host "Upstream release: $upstreamTag ($upstreamUrl)"
+          if ($altUrl) { Write-Host "Alternative release: $altName ($altUrl)" }
+          "base_version=$baseVersion" >> $env:GITHUB_OUTPUT
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+          "upstream_tag=$upstreamTag" >> $env:GITHUB_OUTPUT
+          "upstream_url=$upstreamUrl" >> $env:GITHUB_OUTPUT
+          "alt_name=$altName" >> $env:GITHUB_OUTPUT
+          "alt_url=$altUrl" >> $env:GITHUB_OUTPUT
+
+      - name: Prepare Release Notes & Summary Preview
+        shell: pwsh
+        run: |
+          $tag = "${{ steps.version.outputs.tag }}"
+          $baseVersion = "${{ steps.version.outputs.base_version }}"
+          $upstreamTag = "${{ steps.version.outputs.upstream_tag }}"
+          $upstreamUrl = "${{ steps.version.outputs.upstream_url }}"
+          $altName = "${{ steps.version.outputs.alt_name }}"
+          $altUrl = "${{ steps.version.outputs.alt_url }}"
+
+          $links = "    - Official Release (``$upstreamTag``): $upstreamUrl"
+          if ($altUrl) {
+            $links += "`n    - Alternative (latest available official release, $altName): $altUrl"
+          }
+
+          $body = @"
+          Automated build from branch ``stage`` based on FxSound v$baseVersion.
+
+          ### Installation
+          1. First install official FxSound (``$upstreamTag``) for the virtual audio driver:
+          $links
+          2. Exit FxSound completely from the system tray.
+          3. Replace ``C:\Program Files\FxSound LLC\FxSound\FxSound.exe`` with the ``FxSound.exe`` from this release.
+          4. Recommended: disable **Automatic updates** in **Settings → Help** to avoid overwriting this custom build.
+          "@
+
+          Set-Content -Path "release-body.md" -Value $body -Encoding utf8
+
+          $summaryAlt = if ($altUrl) { "`n- **Alternative Official Release**: [$altName]($altUrl)" } else { "" }
+
+          @"
+          ## Release Preview: FxSound $tag (x64)
+
+          - **Tag**: ``$tag``
+          - **Upstream Official Release**: [$upstreamTag]($upstreamUrl)$summaryAlt
+
+          ---
+
+          $body
+
+          > *(GitHub will automatically append the ``What's Changed`` PR changelog below when published on ``stage``.)*
+          "@ >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Download JUCE to C:\JUCE
+        shell: pwsh
+        run: |
+          if (Test-Path "C:\JUCE") { Remove-Item -Recurse -Force "C:\JUCE" }
+          git clone --depth 1 --branch 9.0.6 https://github.com/juce-framework/JUCE.git C:\JUCE
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host "Tag 9.0.6 not found, downloading latest JUCE..."
+            Invoke-WebRequest -Uri "https://api.juce.com/api/v1/download/juce/latest/windows" -OutFile "$env:TEMP\juce.zip"
+            Expand-Archive -Path "$env:TEMP\juce.zip" -DestinationPath "C:\" -Force
+          }
+          Test-Path "C:\JUCE\modules"
+
+      - name: Build FxSound (Release x64)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "bin\x64" | Out-Null
+
+          $vsWhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsPath = & $vsWhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          Write-Host "Visual Studio path: $vsPath"
+
+          $toolset = "v143"
+          if (Test-Path "$vsPath\MSBuild\Microsoft\VC\v180") {
+            $toolset = "v145"
+          } elseif (Test-Path "$vsPath\MSBuild\Microsoft\VC\v170") {
+            $toolset = "v143"
+          }
+          Write-Host "Using PlatformToolset: $toolset"
+
+          msbuild "fxsound\Project\FxSound.sln" `
+            /p:Configuration=Release `
+            /p:Platform=x64 `
+            /p:PlatformToolset=$toolset `
+            /m `
+            /v:minimal
+
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: FxSound-${{ steps.version.outputs.tag }}-x64
+          path: |
+            bin/x64/FxSound.exe
+            bin/x64/FxSound.pdb
+          if-no-files-found: error
+
+      - name: Publish Release
+        if: github.ref == 'refs/heads/stage' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: FxSound ${{ steps.version.outputs.tag }} (x64)
+          body_path: release-body.md
+          files: |
+            bin/x64/FxSound.exe
+          generate_release_notes: true
+          make_latest: true
