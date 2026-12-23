@@ -1,4 +1,4 @@
-name: Build FxSound (Mono Support)
+name: Build FxSound (Stage)
 
 on:
   pull_request:
@@ -19,6 +19,21 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Resolve version
+        id: version
+        shell: pwsh
+        run: |
+          $content = Get-Content "fxsound\Project\FxSound_App.vcxproj" -Raw
+          if ($content -match 'JUCE_APP_VERSION=([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)') {
+            $baseVersion = $Matches[1]
+          } else {
+            $baseVersion = "0.0.0.0"
+          }
+          $tag = "v$baseVersion-Dao.${{ github.run_number }}"
+          Write-Host "Resolved version tag: $tag"
+          "base_version=$baseVersion" >> $env:GITHUB_OUTPUT
+          "tag=$tag" >> $env:GITHUB_OUTPUT
 
       - name: Setup MSBuild
         uses: microsoft/setup-msbuild@v2
@@ -62,21 +77,22 @@ jobs:
       - name: Upload Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: FxSound-mono-x64
+          name: FxSound-${{ steps.version.outputs.tag }}-x64
           path: |
             bin/x64/FxSound.exe
             bin/x64/FxSound.pdb
           if-no-files-found: error
 
-      - name: Publish Release (mono-latest)
+      - name: Publish Release
         if: github.ref == 'refs/heads/stage' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: mono-latest
-          name: FxSound Mono Support (x64)
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: FxSound ${{ steps.version.outputs.tag }} (x64)
           body: |
-            Automated build from branch `stage` with single-channel (mono) output device support.
+            Automated build from branch `stage` based on FxSound v${{ steps.version.outputs.base_version }}.
             Replace `FxSound.exe` in your official FxSound installation directory after exiting FxSound.
           files: |
             bin/x64/FxSound.exe
+          generate_release_notes: true
           make_latest: true
