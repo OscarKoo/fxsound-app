@@ -33,7 +33,17 @@ jobs:
           if ("${{ github.event_name }}" -eq "pull_request") {
             $tag = "v$baseVersion-Dao.pre.${{ github.run_number }}"
           } else {
-            $tag = "v$baseVersion-Dao.${{ github.run_number }}"
+            $escapedPrefix = [regex]::Escape("v$baseVersion-Dao.")
+            $maxNum = 0
+            $remoteTags = git ls-remote --tags origin "refs/tags/v$baseVersion-Dao.*"
+            foreach ($line in $remoteTags) {
+              if ($line -match "refs/tags/${escapedPrefix}([0-9]+)$") {
+                $num = [int]$Matches[1]
+                if ($num -gt $maxNum) { $maxNum = $num }
+              }
+            }
+            $nextNum = $maxNum + 1
+            $tag = "v$baseVersion-Dao.$nextNum"
           }
 
           $headers = @{ "User-Agent" = "GitHub-Actions" }
