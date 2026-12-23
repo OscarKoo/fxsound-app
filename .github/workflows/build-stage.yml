@@ -31,9 +31,30 @@ jobs:
             $baseVersion = "0.0.0.0"
           }
           $tag = "v$baseVersion-Dao.${{ github.run_number }}"
+
+          $headers = @{ "User-Agent" = "GitHub-Actions" }
+          $upstreamTag = "v$baseVersion"
+          $upstreamUrl = "https://github.com/fxsound2/fxsound-app/releases/latest"
+          try {
+            $exact = Invoke-RestMethod -Uri "https://api.github.com/repos/fxsound2/fxsound-app/releases/tags/v$baseVersion" -Headers $headers -ErrorAction Stop
+            $upstreamTag = $exact.tag_name
+            $upstreamUrl = $exact.html_url
+          } catch {
+            try {
+              $latest = Invoke-RestMethod -Uri "https://api.github.com/repos/fxsound2/fxsound-app/releases/latest" -Headers $headers -ErrorAction Stop
+              $upstreamTag = $latest.tag_name
+              $upstreamUrl = $latest.html_url
+            } catch {
+              Write-Host "Failed to query upstream release, falling back to /releases/latest"
+            }
+          }
+
           Write-Host "Resolved version tag: $tag"
+          Write-Host "Upstream release: $upstreamTag ($upstreamUrl)"
           "base_version=$baseVersion" >> $env:GITHUB_OUTPUT
           "tag=$tag" >> $env:GITHUB_OUTPUT
+          "upstream_tag=$upstreamTag" >> $env:GITHUB_OUTPUT
+          "upstream_url=$upstreamUrl" >> $env:GITHUB_OUTPUT
 
       - name: Setup MSBuild
         uses: microsoft/setup-msbuild@v2
@@ -70,7 +91,13 @@ jobs:
           msbuild "fxsound\Project\FxSound.sln" `
             /p:Configuration=Release `
             /p:Platform=x64 `
-            /p:PlatformToolset=$toolset `
+
+            ### Installation / 安装说明
+            1. First install official FxSound (${{ steps.version.outputs.upstream_tag }}) for the virtual audio driver:
+               - Official Release (${{ steps.version.outputs.upstream_tag }}): ${{ steps.version.outputs.upstream_url }}
+            2. Exit FxSound completely from the system tray.
+            3. Replace `C:\Program Files\FxSound LLC\FxSound\FxSound.exe` with the `FxSound.exe` from this release.
+            4. Recommended: disable **Automatic updates** in **Settings → Help** to avoid overwriting this custom buil
             /m `
             /v:minimal
 
