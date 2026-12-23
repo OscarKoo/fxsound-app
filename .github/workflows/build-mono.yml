@@ -1,9 +1,12 @@
 name: Build FxSound (Mono Support)
 
 on:
+  pull_request:
+    branches:
+      - stage
   push:
     branches:
-      - mono-support
+      - stage
   workflow_dispatch:
 
 permissions:
@@ -66,12 +69,13 @@ jobs:
           if-no-files-found: error
 
       - name: Publish Release (mono-latest)
+        if: github.ref == 'refs/heads/stage' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         uses: softprops/action-gh-release@v2
         with:
           tag_name: mono-latest
           name: FxSound Mono Support (x64)
           body: |
-            Automated build from branch `mono-support` with single-channel (mono) output device support.
+            Automated build from branch `stage` with single-channel (mono) output device support.
             Replace `FxSound.exe` in your official FxSound installation directory after exiting FxSound.
           files: |
             bin/x64/FxSound.exe
