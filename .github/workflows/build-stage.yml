@@ -33,27 +33,30 @@ jobs:
           $tag = "v$baseVersion-Dao.${{ github.run_number }}"
 
           $headers = @{ "User-Agent" = "GitHub-Actions" }
-          $upstreamTag = "v$baseVersion"
-          $upstreamUrl = "https://github.com/fxsound2/fxsound-app/releases/latest"
+          $upstreamName = "v$baseVersion"
+          $upstreamUrl = "https://github.com/fxsound2/fxsound-app/releases"
           try {
-            $exact = Invoke-RestMethod -Uri "https://api.github.com/repos/fxsound2/fxsound-app/releases/tags/v$baseVersion" -Headers $headers -ErrorAction Stop
-            $upstreamTag = $exact.tag_name
-            $upstreamUrl = $exact.html_url
-          } catch {
-            try {
-              $latest = Invoke-RestMethod -Uri "https://api.github.com/repos/fxsound2/fxsound-app/releases/latest" -Headers $headers -ErrorAction Stop
-              $upstreamTag = $latest.tag_name
-              $upstreamUrl = $latest.html_url
-            } catch {
-              Write-Host "Failed to query upstream release, falling back to /releases/latest"
+            $releases = Invoke-RestMethod -Uri "https://api.github.com/repos/fxsound2/fxsound-app/releases?per_page=10" -Headers $headers -ErrorAction Stop
+            $match = $releases | Where-Object { $_.tag_name -eq "v$baseVersion" -or $_.name -like "*$baseVersion*" } | Select-Object -First 1
+            if (-not $match) {
+              $match = $releases | Where-Object { -not $_.prerelease -and $_.tag_name -match '^v[0-9]+\.' } | Select-Object -First 1
             }
+            if (-not $match) {
+              $match = $releases | Select-Object -First 1
+            }
+            if ($match) {
+              $upstreamName = if ($match.name) { $match.name } else { $match.tag_name }
+              $upstreamUrl = $match.html_url
+            }
+          } catch {
+            Write-Host "Failed to query upstream releases, falling back to /releases"
           }
 
           Write-Host "Resolved version tag: $tag"
-          Write-Host "Upstream release: $upstreamTag ($upstreamUrl)"
+          Write-Host "Upstream release: $upstreamName ($upstreamUrl)"
           "base_version=$baseVersion" >> $env:GITHUB_OUTPUT
           "tag=$tag" >> $env:GITHUB_OUTPUT
-          "upstream_tag=$upstreamTag" >> $env:GITHUB_OUTPUT
+          "upstream_name=$upstreamName" >> $env:GITHUB_OUTPUT
           "upstream_url=$upstreamUrl" >> $env:GITHUB_OUTPUT
 
       - name: Setup MSBuild
@@ -91,13 +94,7 @@ jobs:
           msbuild "fxsound\Project\FxSound.sln" `
             /p:Configuration=Release `
             /p:Platform=x64 `
-
-            ### Installation / 安装说明
-            1. First install official FxSound (${{ steps.version.outputs.upstream_tag }}) for the virtual audio driver:
-               - Official Release (${{ steps.version.outputs.upstream_tag }}): ${{ steps.version.outputs.upstream_url }}
-            2. Exit FxSound completely from the system tray.
-            3. Replace `C:\Program Files\FxSound LLC\FxSound\FxSound.exe` with the `FxSound.exe` from this release.
-            4. Recommended: disable **Automatic updates** in **Settings → Help** to avoid overwriting this custom buil
+            /p:PlatformToolset=$toolset `
             /m `
             /v:minimal
 
@@ -118,7 +115,13 @@ jobs:
           name: FxSound ${{ steps.version.outputs.tag }} (x64)
           body: |
             Automated build from branch `stage` based on FxSound v${{ steps.version.outputs.base_version }}.
-            Replace `FxSound.exe` in your official FxSound installation directory after exiting FxSound.
+
+            ### Installation / 安装说明
+            1. First install official FxSound (${{ steps.version.outputs.upstream_name }}) for the virtual audio driver:
+               - Official Release (${{ steps.version.outputs.upstream_name }}): ${{ steps.version.outputs.upstream_url }}
+            2. Exit FxSound completely from the system tray.
+            3. Replace `C:\Program Files\FxSound LLC\FxSound\FxSound.exe` with the `FxSound.exe` from this release.
+            4. Recommended: disable **Automatic updates** in **Settings → Help** to avoid overwriting this custom build.
           files: |
             bin/x64/FxSound.exe
           generate_release_notes: true
