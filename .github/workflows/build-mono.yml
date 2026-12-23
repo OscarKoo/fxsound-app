@@ -1,0 +1,78 @@
+name: Build FxSound (Mono Support)
+
+on:
+  push:
+    branches:
+      - mono-support
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-x64:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Download JUCE to C:\JUCE
+        shell: pwsh
+        run: |
+          if (Test-Path "C:\JUCE") { Remove-Item -Recurse -Force "C:\JUCE" }
+          git clone --depth 1 --branch 9.0.6 https://github.com/juce-framework/JUCE.git C:\JUCE
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host "Tag 9.0.6 not found, downloading latest JUCE..."
+            Invoke-WebRequest -Uri "https://api.juce.com/api/v1/download/juce/latest/windows" -OutFile "$env:TEMP\juce.zip"
+            Expand-Archive -Path "$env:TEMP\juce.zip" -DestinationPath "C:\" -Force
+          }
+          Test-Path "C:\JUCE\modules"
+
+      - name: Build FxSound (Release x64)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "bin\x64" | Out-Null
+
+          $vsWhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsPath = & $vsWhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          Write-Host "Visual Studio path: $vsPath"
+
+          $toolset = "v143"
+          if (Test-Path "$vsPath\MSBuild\Microsoft\VC\v180") {
+            $toolset = "v145"
+          } elseif (Test-Path "$vsPath\MSBuild\Microsoft\VC\v170") {
+            $toolset = "v143"
+          }
+          Write-Host "Using PlatformToolset: $toolset"
+
+          msbuild "fxsound\Project\FxSound.sln" `
+            /p:Configuration=Release `
+            /p:Platform=x64 `
+            /p:PlatformToolset=$toolset `
+            /m `
+            /v:minimal
+
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: FxSound-mono-x64
+          path: |
+            bin/x64/FxSound.exe
+            bin/x64/FxSound.pdb
+          if-no-files-found: error
+
+      - name: Publish Release (mono-latest)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: mono-latest
+          name: FxSound Mono Support (x64)
+          body: |
+            Automated build from branch `mono-support` with single-channel (mono) output device support.
+            Replace `FxSound.exe` in your official FxSound installation directory after exiting FxSound.
+          files: |
+            bin/x64/FxSound.exe
+          make_latest: true

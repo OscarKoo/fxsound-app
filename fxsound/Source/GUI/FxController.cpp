@@ -1542,7 +1542,7 @@ void FxController::initOutputs(std::vector<SoundDevice>& sound_devices)
 	{
 		if (sound_device.isRealDevice)
 		{
-			if (sound_device.isActive && sound_device.deviceNumChannel >= 2)
+			if (sound_device.isActive && sound_device.deviceNumChannel >= 1)
 			{
 				active_output_devices_.push_back(sound_device);
 
@@ -1596,7 +1596,7 @@ void FxController::updateOutputs(std::vector<SoundDevice>& sound_devices)
 
 	for (auto sound_device : sound_devices)
 	{
-		if (sound_device.isActive && sound_device.isRealDevice && sound_device.deviceNumChannel >= 2)
+		if (sound_device.isActive && sound_device.isRealDevice && sound_device.deviceNumChannel >= 1)
 		{
 			active_output_devices_.push_back(sound_device);
 		}
@@ -1613,7 +1613,7 @@ void FxController::updateOutputs(std::vector<SoundDevice>& sound_devices)
 
 		for (auto& sound_device : sound_devices)
 		{
-			if (!sound_device.isRealDevice || sound_device.deviceNumChannel < 2)
+			if (!sound_device.isRealDevice || sound_device.deviceNumChannel < 1)
 				continue;
 
 			// Check if the device is a newly connected device
@@ -1812,7 +1812,7 @@ void FxController::syncOutputWithSystemDefault(std::vector<SoundDevice>& sound_d
 
 	for (auto sound_device : sound_devices)
 	{
-		if (sound_device.isRealDevice && sound_device.deviceNumChannel >= 2)
+		if (sound_device.isRealDevice && sound_device.deviceNumChannel >= 1)
 		{
 			active_output_devices_.push_back(sound_device);
 		}
@@ -2167,7 +2167,7 @@ LRESULT CALLBACK FxController::eventCallback(HWND hwnd, const UINT message, cons
 					output_index = 0;
 				}
 
-				if (controller->active_output_devices_[output_index].deviceNumChannel >= 2)
+				if (controller->active_output_devices_[output_index].deviceNumChannel >= 1)
 				{
 					controller->setOutput(output_index);
 					break;
