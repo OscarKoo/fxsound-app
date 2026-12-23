@@ -59,6 +59,40 @@ jobs:
           "upstream_name=$upstreamName" >> $env:GITHUB_OUTPUT
           "upstream_url=$upstreamUrl" >> $env:GITHUB_OUTPUT
 
+      - name: Prepare Release Notes & Summary Preview
+        shell: pwsh
+        run: |
+          $tag = "${{ steps.version.outputs.tag }}"
+          $baseVersion = "${{ steps.version.outputs.base_version }}"
+          $upstreamName = "${{ steps.version.outputs.upstream_name }}"
+          $upstreamUrl = "${{ steps.version.outputs.upstream_url }}"
+
+          $body = @"
+          Automated build from branch ``stage`` based on FxSound v$baseVersion.
+
+          ### Installation
+          1. First install official FxSound ($upstreamName) for the virtual audio driver:
+             - Official Release ($upstreamName): $upstreamUrl
+          2. Exit FxSound completely from the system tray.
+          3. Replace ``C:\Program Files\FxSound LLC\FxSound\FxSound.exe`` with the ``FxSound.exe`` from this release.
+          4. Recommended: disable **Automatic updates** in **Settings → Help** to avoid overwriting this custom build.
+          "@
+
+          Set-Content -Path "release-body.md" -Value $body -Encoding utf8
+
+          @"
+          ## Release Preview: FxSound $tag (x64)
+
+          - **Tag**: ``$tag``
+          - **Upstream Official Release**: [$upstreamName]($upstreamUrl)
+
+          ---
+
+          $body
+
+          > *(GitHub will automatically append the ``What's Changed`` PR changelog below when published on ``stage``.)*
+          "@ >> $env:GITHUB_STEP_SUMMARY
+
       - name: Setup MSBuild
         uses: microsoft/setup-msbuild@v2
 
@@ -113,15 +147,7 @@ jobs:
         with:
           tag_name: ${{ steps.version.outputs.tag }}
           name: FxSound ${{ steps.version.outputs.tag }} (x64)
-          body: |
-            Automated build from branch `stage` based on FxSound v${{ steps.version.outputs.base_version }}.
-
-            ### Installation / 安装说明
-            1. First install official FxSound (${{ steps.version.outputs.upstream_name }}) for the virtual audio driver:
-               - Official Release (${{ steps.version.outputs.upstream_name }}): ${{ steps.version.outputs.upstream_url }}
-            2. Exit FxSound completely from the system tray.
-            3. Replace `C:\Program Files\FxSound LLC\FxSound\FxSound.exe` with the `FxSound.exe` from this release.
-            4. Recommended: disable **Automatic updates** in **Settings → Help** to avoid overwriting this custom build.
+          body_path: release-body.md
           files: |
             bin/x64/FxSound.exe
           generate_release_notes: true
